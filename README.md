@@ -187,13 +187,30 @@ Acepta el diálogo de autorización que aparece en el teléfono la primera vez.
 
 ## 6. Dónde quedan los instaladores generados
 
+> ⚠️ Las rutas de esta tabla son **ubicaciones locales en tu disco** (relativas a la carpeta del proyecto), no enlaces web. Estas carpetas están excluidas de git a propósito (ver `.gitignore` en cada subproyecto) porque son artefactos generados — no existen en el repositorio ni en GitHub hasta que tú las subas manualmente (ver más abajo cómo publicarlas).
+
 | Artefacto | Ruta dentro del proyecto | Qué es |
 |---|---|---|
-| **Instalador de Windows** | [`pc-service/packaging/installer_output/ControlRemotoMultimedia-Setup.exe`](pc-service/packaging/installer_output/ControlRemotoMultimedia-Setup.exe) | El instalador con asistente (licencia, carpeta de instalación, inicio automático) — esto es lo que compartes/subes para que alguien instale el servicio de PC. |
+| **Instalador de Windows** | `pc-service/packaging/installer_output/ControlRemotoMultimedia-Setup.exe` | El instalador con asistente (licencia, carpeta de instalación, inicio automático) — esto es lo que compartes/subes para que alguien instale el servicio de PC. |
 | **Ejecutable suelto** | `pc-service/packaging/dist/ControlRemotoMultimedia.exe` | El `.exe` sin empaquetar en instalador (por si prefieres distribuirlo como portable). |
-| **APK de Android** | [`android-app/app/build/outputs/apk/debug/app-debug.apk`](android-app/app/build/outputs/apk/debug/app-debug.apk) | El instalable para el celular. Firmado con la clave de debug de Android (válido para instalar directamente vía `adb install` o transfiriéndolo al teléfono; para publicarlo en Google Play se necesitaría además configurar una firma de release). |
+| **APK de Android** | `android-app/app/build/outputs/apk/debug/app-debug.apk` | El instalable para el celular. Firmado con la clave de debug de Android (válido para instalar directamente vía `adb install` o transfiriéndolo al teléfono; para publicarlo en Google Play se necesitaría además configurar una firma de release). |
 
-> Estas tres carpetas están excluidas de git (ver `.gitignore` en cada subproyecto) porque son artefactos generados — se reconstruyen con los comandos de las secciones 4 y 5. Si quieres publicarlos directamente en un **Release** de GitHub (recomendado en vez de commitearlos), sube estos tres archivos como assets adjuntos al crear el release.
+### Cómo publicarlos en GitHub
+
+Commitear binarios de ~10-30 MB directamente al repositorio no es buena práctica (infla el historial de git). La forma correcta es usar **GitHub Releases**, que están pensadas justo para esto:
+
+1. Sube el código (sin los binarios, ya excluidos por `.gitignore`):
+   ```powershell
+   git init
+   git add .
+   git commit -m "Version inicial"
+   git branch -M main
+   git remote add origin https://github.com/TU_USUARIO/Control-remoto.git
+   git push -u origin main
+   ```
+2. En GitHub, entra a tu repositorio → pestaña **"Releases"** → **"Create a new release"**.
+3. Arrastra `ControlRemotoMultimedia-Setup.exe` y `app-debug.apk` al cuadro de **"Attach binaries"**.
+4. Publica el release. GitHub te dará ahí un enlace permanente y funcional para cada archivo (algo como `https://github.com/TU_USUARIO/Control-remoto/releases/download/v1.0.0/ControlRemotoMultimedia-Setup.exe`), que sí puedes enlazar desde este README una vez lo tengas.
 
 ---
 
