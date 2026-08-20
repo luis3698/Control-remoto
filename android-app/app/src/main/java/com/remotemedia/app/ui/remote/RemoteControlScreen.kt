@@ -1,0 +1,193 @@
+package com.remotemedia.app.ui.remote
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.remotemedia.app.network.SessionInfo
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RemoteControlScreen(viewModel: RemoteControlViewModel) {
+    val sessions by viewModel.sessions.collectAsState()
+    val selected by viewModel.selectedSession.collectAsState()
+
+    Scaffold(topBar = { TopAppBar(title = { Text("Control Remoto") }) }) { padding ->
+        Box(modifier = Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
+            when {
+                sessions.isEmpty() -> IdleView()
+                selected == null -> SessionPickerView(sessions, onSelect = viewModel::select)
+                else -> ActiveControlsView(
+                    session = selected!!,
+                    showChangePlayer = sessions.size > 1,
+                    onChangePlayer = viewModel::clearSelection,
+                    viewModel = viewModel,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IdleView() {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Esperando reproduccion en la PC...", style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        Text("Abre Spotify, VLC, Netflix o un video en el navegador", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun SessionPickerView(sessions: List<SessionInfo>, onSelect: (String) -> Unit) {
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Text("Elige que reproducir", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(sessions, key = { it.session_id }) { session ->
+                val platform = platformFor(session.app_id, session.title, session.artist)
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { onSelect(session.session_id) },
+                    colors = CardDefaults.cardColors(containerColor = platform.accent.copy(alpha = 0.12f)),
+                ) {
+                    ListItem(
+                        headlineContent = { Text(session.title.ifBlank { "(sin titulo)" }, maxLines = 1) },
+                        supportingContent = { Text(platform.displayName) },
+                        leadingContent = {
+                            Box(
+                                modifier = Modifier.size(12.dp).background(platform.accent, CircleShape),
+                            )
+                        },
+                        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveControlsView(
+    session: SessionInfo,
+    showChangePlayer: Boolean,
+    onChangePlayer: () -> Unit,
+    viewModel: RemoteControlViewModel,
+) {
+    val platform = platformFor(session.app_id, session.title, session.artist)
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        modifier = Modifier.padding(24.dp).fillMaxWidth(),
+    ) {
+        Text(
+            platform.displayName.uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            color = platform.accent,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            session.title.ifBlank { "(sin titulo)" },
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+        )
+        if (session.artist.isNotBlank()) {
+            Text(session.artist, style = MaterialTheme.typography.bodyMedium)
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Skip (previous/next track) and seek (rewind/fast-forward within
+        // the track) are independent capabilities -- some platforms report
+        // both, some only one, some neither. Only show what this session
+        // actually reports supporting, instead of guessing one layout for
+        // everyone.
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (session.can_previous) {
+                RemoteButton(label = "Anterior", accent = platform.accent, onClick = { viewModel.onPrevious(session) })
+            }
+            FilledIconButton(
+                onClick = { viewModel.onPlayPause(session) },
+                enabled = session.can_play_pause,
+                modifier = Modifier.size(72.dp),
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = platform.accent),
+            ) {
+                Text(if (session.is_playing) "❙❙" else "▶", color = Color.White, style = MaterialTheme.typography.titleLarge)
+            }
+            if (session.can_next) {
+                RemoteButton(label = "Siguiente", accent = platform.accent, onClick = { viewModel.onNext(session) })
+            }
+        }
+
+        if (session.can_rewind || session.can_fast_forward) {
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                if (session.can_rewind) {
+                    RemoteButton(label = "« 10s", accent = platform.accent, onClick = { viewModel.onRewind(session) })
+                }
+                if (session.can_fast_forward) {
+                    RemoteButton(label = "10s »", accent = platform.accent, onClick = { viewModel.onFastForward(session) })
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            RemoteButton(label = "Vol -", accent = platform.accent, onClick = viewModel::onVolumeDown)
+            RemoteButton(label = "Silencio", accent = platform.accent, onClick = viewModel::onMute)
+            RemoteButton(label = "Vol +", accent = platform.accent, onClick = viewModel::onVolumeUp)
+        }
+
+        if (showChangePlayer) {
+            TextButton(onClick = onChangePlayer) {
+                Text("Cambiar de reproductor")
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteButton(
+    label: String,
+    accent: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(50),
+        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = accent),
+    ) {
+        Text(label)
+    }
+}

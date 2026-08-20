@@ -1,0 +1,5 @@
+winsdk==1.0.0b10
+pynput==1.8.2
+websockets==17.0.1
+pystray==0.19.5
+pillow==12.3.0
