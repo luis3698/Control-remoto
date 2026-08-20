@@ -8,7 +8,12 @@ a = Analysis(
     [os.path.join(pc_service_dir, "app_entry.py")],
     pathex=[pc_service_dir],
     binaries=[],
-    datas=[],
+    datas=[
+        (
+            os.path.join(pc_service_dir, "remote_media_server", "assets", "tray_icon.png"),
+            os.path.join("remote_media_server", "assets"),
+        ),
+    ],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

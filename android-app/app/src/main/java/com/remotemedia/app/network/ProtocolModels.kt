@@ -11,6 +11,8 @@ object MessageType {
     const val AUTH = "auth"
     const val PAIR_REQUEST = "pair_request"
     const val COMMAND = "command"
+    const val MOUSE_MOVE = "mouse_move"
+    const val MOUSE_CLICK = "mouse_click"
 }
 
 object ErrorCode {

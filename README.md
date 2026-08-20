@@ -4,6 +4,32 @@ Control remoto para lo que se está reproduciendo en tu PC Windows (Spotify, VLC
 
 El servicio de la PC **solo interactúa con las teclas multimedia / controles de reproducción del sistema operativo** (Windows System Media Transport Controls). Nunca accede, inicia sesión ni almacena información de tus cuentas en las plataformas de streaming — solo lee título, app y estado de reproducción, lo mismo que ya expone el centro de "Reproduciendo ahora" de Windows.
 
+**Funciones principales:**
+- **Emparejamiento por código QR**: la PC muestra un QR (clic derecho en el ícono de la bandeja → "Vincular nuevo dispositivo") que el celular escanea para conectar y emparejar en un solo paso — es el método principal; el descubrimiento por red e IP manual quedan como "Opciones avanzadas" por si el QR no es una opción.
+- Detección y control de **múltiples reproductores a la vez** (Spotify, un video en el navegador, Paramount+, etc. simultáneamente) — deslizá hacia los lados en la pantalla de control para pasar de uno a otro.
+- Interfaz personalizada por plataforma: cada app se identifica con su nombre y color de marca, y los botones se adaptan a lo que esa app realmente soporta (algunas exponen adelantar/retroceder 10s, otras solo play/pausa — ver la sección de [solución de problemas](#8-solución-de-problemas) sobre por qué).
+- **Reconexión automática**: una vez emparejado, la app vuelve a conectar sola con tu PC cada vez que la abres, sin pedir el PIN de nuevo.
+- **Trackpad de mouse remoto**: un botón "Mouse" abre un panel táctil para mover el cursor de la PC arrastrando el dedo, con doble toque como clic izquierdo.
+- **Gestión de dispositivos emparejados**: clic derecho en la bandeja → "Dispositivos emparejados" muestra quién tiene acceso y permite revocarlo al instante.
+- **Atajo de doble clic**: doble clic directo en el ícono de la bandeja de la PC pausa/reanuda lo que esté sonando, sin tocar el celular.
+
+## Iconografía
+
+<table>
+<tr>
+<td align="center" width="50%">
+<img src="docs/branding/control_remoto_desktop.svg" width="160" alt="Ícono del servicio de PC"><br>
+<sub>Servicio de PC / bandeja del sistema / instalador</sub>
+</td>
+<td align="center" width="50%">
+<img src="docs/branding/control_remoto_mobile.svg" width="160" alt="Ícono de la app Android"><br>
+<sub>App Android</sub>
+</td>
+</tr>
+</table>
+
+Los archivos fuente están en [`docs/branding/`](docs/branding/). Se usan tal cual para el ícono de bandeja y del `.exe`/instalador en la PC, y se convierten a los formatos de mipmap adaptativos que exige Android para el ícono de la app y la pantalla de splash.
+
 ## Tabla de contenidos
 
 1. [Arquitectura](#1-arquitectura)
@@ -29,8 +55,8 @@ El servicio de la PC **solo interactúa con las teclas multimedia / controles de
 
 | Componente | Tecnología | Rol |
 |---|---|---|
-| **Servicio de PC** (`pc-service/`) | Python 3.12 + asyncio | Detecta sesiones de reproducción vía SMTC de Windows, expone un servidor WebSocket en la LAN, emparejamiento por PIN, descubrimiento por broadcast UDP, ícono en la bandeja del sistema. |
-| **App Android** (`android-app/`) | Kotlin + Jetpack Compose | Descubre la PC en la red, se empareja, muestra un selector cuando hay varios reproductores activos y controla el que elijas (adaptando los botones a lo que esa plataforma realmente soporta). |
+| **Servicio de PC** (`pc-service/`) | Python 3.12 + asyncio | Detecta **todas** las sesiones de reproducción activas a la vez vía SMTC de Windows (no solo una), controla cada una por su propia sesión, mueve el mouse (`pynput`), expone un servidor WebSocket en la LAN, emparejamiento por PIN, descubrimiento por broadcast UDP, ícono en la bandeja del sistema. |
+| **App Android** (`android-app/`) | Kotlin + Jetpack Compose | Descubre la PC en la red, se empareja y recuerda la conexión, muestra un selector/deslizador cuando hay varios reproductores activos y controla el que elijas (adaptando los botones a lo que esa plataforma realmente soporta), más un trackpad de mouse remoto. |
 
 Comunicación: WebSocket (`ws://`) sobre la red local, con emparejamiento por PIN de un solo uso y token persistente por dispositivo. Ver el detalle completo del protocolo en [`pc-service/remote_media_server/protocol.py`](pc-service/remote_media_server/protocol.py).
 
@@ -218,9 +244,13 @@ Commitear binarios de ~10-30 MB directamente al repositorio no es buena práctic
 
 1. Instala y abre el servicio en la PC (por el instalador o `ControlRemotoMultimedia.exe` directo). Aparecerá un ícono en la bandeja del sistema.
 2. En el primer arranque, Windows puede preguntar si permitir la app en redes privadas — **acepta**, si no, el descubrimiento y la conexión no van a funcionar.
-3. Instala y abre la app en el Android. En la pantalla "Vincular con tu PC" debería aparecer tu PC automáticamente (descubrimiento por red); si no, escribe la IP manualmente (clic derecho en el ícono de la bandeja → "Mostrar código de emparejamiento" también muestra la IP).
-4. Toca tu PC en la lista, ingresa el PIN de 6 dígitos que te muestra la bandeja de la PC.
+3. Instala y abre la app en el Android.
+4. Empareja con la PC: en la PC, clic derecho en el ícono de la bandeja → **"Vincular nuevo dispositivo"** — aparece una ventana con un código QR. En el celular, toca **"Escanear código QR"** y apunta la cámara — conecta y empareja en un solo paso, sin escribir nada. Este paso solo se hace una vez — la app recuerda la conexión y reconecta sola en adelante.
+   - Si el QR no es una opción (sin cámara, PC sin monitor a mano, etc.), toca **"Opciones avanzadas"** en la pantalla de vinculación para desplegar la búsqueda automática por red y la entrada manual de IP + PIN.
 5. Reproduce algo (Spotify, VLC, Netflix/HBO/Paramount+, un video en el navegador) — la app pasa automáticamente a la pantalla de control, mostrando la plataforma detectada y los botones que esa sesión realmente soporta.
+6. Si hay más de un reproductor activo a la vez, desliza la pantalla hacia los lados para pasar de uno a otro.
+7. Toca **"Mouse"** en la parte superior para abrir el trackpad remoto: arrastra para mover el cursor de la PC, doble toque para hacer clic.
+8. Para administrar quién tiene acceso, clic derecho en la bandeja de la PC → **"Dispositivos emparejados"** — lista cada celular emparejado con un botón para revocarlo al instante. Y para un atajo rápido sin abrir el celular: doble clic directo en el ícono de la bandeja pausa/reanuda lo que esté sonando.
 
 ---
 
@@ -232,7 +262,8 @@ Commitear binarios de ~10-30 MB directamente al repositorio no es buena práctic
 | `winsdk` falla al instalar (`pip install`) | Estás usando una versión de Python distinta a 3.12 (no hay binario precompilado) | Usa exactamente `py -3.12` al crear el entorno virtual. |
 | Gradle no encuentra el SDK | Falta `ANDROID_SDK_ROOT` o `local.properties` | Revisa la sección [5.1](#51-configurar-el-sdk). |
 | El instalador de Windows muestra advertencia de SmartScreen | El `.exe` no está firmado digitalmente | Esperado en software sin firmar — "Más información" → "Ejecutar de todas formas". |
-| Un botón de control no aparece para cierta plataforma (ej. adelantar/retroceder) | Esa app/plataforma no expone esa acción al sistema operativo (limitación de Windows SMTC, no del proyecto) | No hay solución posible desde este proyecto — la app solo muestra lo que la plataforma reporta soportar. |
+| Un botón de control no aparece para cierta plataforma (ej. adelantar/retroceder, siguiente capítulo) | Esa app/plataforma no expone esa acción al sistema operativo (limitación de Windows SMTC, no del proyecto) — confirmado incluso forzando el comando directamente, la app simplemente lo ignora | No hay solución posible desde este proyecto — la app solo muestra lo que la plataforma reporta soportar. |
+| "Escanear código QR" pide acceso a la cámara y no escanea | Es el escáner del sistema (Google Play Services), no la app — puede tardar un momento en la primera vez que se usa en el dispositivo | Acepta el permiso de cámara si lo pide; si sigue sin funcionar, usa "Opciones avanzadas" para emparejar con IP manual + PIN. |
 
 ---
 

@@ -92,3 +92,15 @@ class PairingManager:
         self._save()
         logger.info("Dispositivo emparejado: %s", device_name)
         return token
+
+    def list_devices(self) -> list[PairedDevice]:
+        return sorted(self._devices.values(), key=lambda d: d.last_seen, reverse=True)
+
+    def revoke(self, token: str) -> bool:
+        if token not in self._devices:
+            return False
+        name = self._devices[token].name
+        del self._devices[token]
+        self._save()
+        logger.info("Dispositivo revocado: %s", name)
+        return True

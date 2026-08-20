@@ -36,11 +36,6 @@ class RemoteControlViewModel(private val repository: ConnectionRepository) : Vie
         _selectedSessionId.value = sessionId
     }
 
-    fun clearSelection() {
-        _selectedSessionId.value = null
-        lastKnownSelected = null
-    }
-
     fun onPlayPause(session: SessionInfo) = repository.sendCommand("play_pause", session.session_id)
     fun onNext(session: SessionInfo) = repository.sendCommand("next", session.session_id)
     fun onPrevious(session: SessionInfo) = repository.sendCommand("previous", session.session_id)

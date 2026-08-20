@@ -44,12 +44,20 @@ class ConnectionRepository(
     private val _sessions = MutableStateFlow<List<SessionInfo>>(emptyList())
     val sessions: StateFlow<List<SessionInfo>> = _sessions.asStateFlow()
 
+    private val _displayName = MutableStateFlow("")
+    val displayName: StateFlow<String> = _displayName.asStateFlow()
+
     private var wsClient: WebSocketClient? = null
     private var listenJob: Job? = null
     private var currentHost: String = ""
+    private var currentPort: Int = 0
+    private var lastConnectionSaved: Boolean = false
 
-    fun connect(host: String, port: Int) {
+    fun connect(host: String, port: Int, displayName: String = host) {
         currentHost = host
+        currentPort = port
+        lastConnectionSaved = false
+        _displayName.value = displayName
         _connectionState.value = ConnectionState.Connecting
         _sessions.value = emptyList()
 
@@ -108,6 +116,17 @@ class ConnectionRepository(
         wsClient?.send(json.encodeToString(JsonObject.serializer(), message))
     }
 
+    fun sendMouseMove(dx: Int, dy: Int) {
+        sendEnvelope(MessageType.MOUSE_MOVE) {
+            put("dx", dx)
+            put("dy", dy)
+        }
+    }
+
+    fun sendMouseClick() {
+        sendEnvelope(MessageType.MOUSE_CLICK) {}
+    }
+
     private fun sendEnvelope(type: String, payloadBuilder: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) {
         val message = buildJsonObject {
             put("type", type)
@@ -124,6 +143,7 @@ class ConnectionRepository(
                 if (payload == null) return
                 _sessions.value = json.decodeFromJsonElement<SessionsPayload>(payload).sessions
                 _connectionState.value = ConnectionState.Connected
+                rememberLastConnectionOnce()
             }
 
             MessageType.PAIR_RESULT -> {
@@ -132,6 +152,7 @@ class ConnectionRepository(
                 if (result.success && result.token != null) {
                     pairingStore.saveToken(currentHost, result.token)
                     _connectionState.value = ConnectionState.Connected
+                    rememberLastConnectionOnce()
                 } else {
                     _connectionState.value = ConnectionState.Failed(result.error ?: "PIN invalido")
                 }
@@ -140,10 +161,14 @@ class ConnectionRepository(
             MessageType.ERROR -> {
                 if (payload == null) return
                 val err = json.decodeFromJsonElement<ErrorPayload>(payload)
-                _connectionState.value = if (err.code == ErrorCode.AUTH_REQUIRED) {
-                    ConnectionState.AwaitingPairing
+                if (err.code == ErrorCode.AUTH_REQUIRED) {
+                    _connectionState.value = ConnectionState.AwaitingPairing
+                } else if (err.code == ErrorCode.REVOKED) {
+                    pairingStore.clearToken(currentHost)
+                    pairingStore.clearLastConnection()
+                    _connectionState.value = ConnectionState.AwaitingPairing
                 } else {
-                    ConnectionState.Failed(err.message)
+                    _connectionState.value = ConnectionState.Failed(err.message)
                 }
             }
 
@@ -151,6 +176,14 @@ class ConnectionRepository(
                 // No-op: the next sessions push confirms the real state.
             }
         }
+    }
+
+    /** Only writes once per successful connection, not on every sessions push
+     * (those arrive on every SMTC change on the PC). */
+    private fun rememberLastConnectionOnce() {
+        if (lastConnectionSaved) return
+        lastConnectionSaved = true
+        pairingStore.saveLastConnection(currentHost, currentPort, _displayName.value)
     }
 
     fun disconnect() {

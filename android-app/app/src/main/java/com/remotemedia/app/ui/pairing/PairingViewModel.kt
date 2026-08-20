@@ -17,12 +17,30 @@ class PairingViewModel(
 ) : ViewModel() {
 
     val connectionState: StateFlow<ConnectionState> = repository.connectionState
+    val connectingToName: StateFlow<String> = repository.displayName
 
     private val _discovered = MutableStateFlow<List<DiscoveredPc>>(emptyList())
     val discovered: StateFlow<List<DiscoveredPc>> = _discovered.asStateFlow()
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+    // Set by pairViaQr(); consumed the moment the connection reaches
+    // AwaitingPairing, so scanning a QR code completes the whole
+    // connect-then-PIN handshake without the user typing anything.
+    private var pendingQrPin: String? = null
+
+    init {
+        viewModelScope.launch {
+            connectionState.collect { state ->
+                val pin = pendingQrPin
+                if (pin != null && state is ConnectionState.AwaitingPairing) {
+                    pendingQrPin = null
+                    repository.submitPin(pin)
+                }
+            }
+        }
+    }
 
     fun scan() {
         viewModelScope.launch {
@@ -32,8 +50,13 @@ class PairingViewModel(
         }
     }
 
-    fun connectTo(host: String, port: Int) {
-        repository.connect(host, port)
+    fun connectTo(host: String, port: Int, displayName: String = host) {
+        repository.connect(host, port, displayName)
+    }
+
+    fun pairViaQr(ip: String, port: Int, pin: String) {
+        pendingQrPin = pin
+        repository.connect(ip, port, ip)
     }
 
     fun submitPin(pin: String) {

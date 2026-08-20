@@ -65,10 +65,15 @@ class MediaSessionWatcher:
         self._manager: Optional[MediaManager] = None
         self._tracked: dict[str, _TrackedSession] = {}
         self._debounce_handle: Optional[asyncio.TimerHandle] = None
+        # Must keep a strong reference to the manager-level event token, same
+        # as the per-session tokens in _TrackedSession -- otherwise pywinrt's
+        # underlying delegate can be garbage collected and the event quietly
+        # stops firing after a GC cycle, with no error anywhere.
+        self._sessions_changed_token = None
 
     async def start(self) -> None:
         self._manager = await MediaManager.request_async()
-        self._manager.add_sessions_changed(self._on_sessions_changed)
+        self._sessions_changed_token = self._manager.add_sessions_changed(self._on_sessions_changed)
         self._sync_sessions()
 
     def _on_sessions_changed(self, sender, args) -> None:
@@ -155,6 +160,11 @@ class MediaSessionWatcher:
         except Exception:
             logger.debug("No se pudieron leer propiedades de una sesion (probablemente cerrandose)", exc_info=True)
             return None
+
+    def first_session_id(self) -> Optional[str]:
+        """The most recently synced session, if any -- used by tray/widget
+        shortcuts that act on "whatever is playing" without a session_id."""
+        return next(iter(self._tracked), None)
 
     async def send_session_command(self, session_id: str, action: str) -> bool:
         tracked = self._tracked.get(session_id)

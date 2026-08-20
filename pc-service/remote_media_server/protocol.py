@@ -15,6 +15,10 @@ ERROR = "error"
 AUTH = "auth"
 PAIR_REQUEST = "pair_request"
 COMMAND = "command"
+# Separate from COMMAND: these carry numeric deltas sent frequently while
+# dragging, not a discrete action string.
+MOUSE_MOVE = "mouse_move"
+MOUSE_CLICK = "mouse_click"
 
 # Actions targeting a specific session (payload must include session_id)
 SESSION_ACTIONS = {"play_pause", "next", "previous", "fast_forward", "rewind"}

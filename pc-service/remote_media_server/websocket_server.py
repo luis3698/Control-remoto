@@ -18,6 +18,7 @@ import websockets
 from remote_media_server import protocol
 from remote_media_server.keysender import send_media_key
 from remote_media_server.media_session import MediaSessionWatcher
+from remote_media_server.mousesender import click_mouse, move_mouse
 from remote_media_server.pairing import PairingManager
 from remote_media_server.state import AppState
 
@@ -58,6 +59,15 @@ class WebSocketServer:
     async def broadcast_sessions(self) -> None:
         message = protocol.make_message(protocol.SESSIONS, self._state.sessions_dict())
         await self._broadcast(message)
+
+    async def disconnect_token(self, token: str) -> None:
+        """Kicks any live connection(s) authenticated with this token --
+        used when a device is revoked from the tray's device manager."""
+        targets = [ws for ws, tok in self._state.connections.items() if tok == token]
+        for ws in targets:
+            await self._send(ws, protocol.make_message(protocol.ERROR, {"code": protocol.ERR_REVOKED, "message": "Emparejamiento revocado"}))
+            await ws.close()
+            self._state.connections.pop(ws, None)
 
     async def _broadcast(self, message: dict) -> None:
         connections = self._state.authenticated_connections()
@@ -122,6 +132,10 @@ class WebSocketServer:
 
         if msg_type == protocol.COMMAND:
             await self._handle_command(websocket, msg_id, payload)
+        elif msg_type == protocol.MOUSE_MOVE:
+            self._handle_mouse_move(payload)
+        elif msg_type == protocol.MOUSE_CLICK:
+            click_mouse()
         else:
             logger.warning("Tipo de mensaje no reconocido: %s", msg_type)
 
@@ -172,3 +186,13 @@ class WebSocketServer:
             success = False
 
         await self._send(websocket, protocol.make_message(protocol.COMMAND_ACK, {"success": success}, msg_id))
+
+    def _handle_mouse_move(self, payload: dict) -> None:
+        # No ack: this arrives at ~30Hz while dragging and nothing in the UI
+        # needs per-move confirmation -- acking would just double the traffic.
+        try:
+            dx = int(payload.get("dx", 0))
+            dy = int(payload.get("dy", 0))
+        except (TypeError, ValueError):
+            return
+        move_mouse(dx, dy)

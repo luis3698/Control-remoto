@@ -14,8 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,12 +24,12 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -38,24 +39,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.remotemedia.app.network.SessionInfo
+import com.remotemedia.app.ui.components.PillButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RemoteControlScreen(viewModel: RemoteControlViewModel) {
+fun RemoteControlScreen(viewModel: RemoteControlViewModel, onOpenMouse: () -> Unit) {
     val sessions by viewModel.sessions.collectAsState()
     val selected by viewModel.selectedSession.collectAsState()
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Control Remoto") }) }) { padding ->
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Control Remoto") },
+                actions = {
+                    if (sessions.isNotEmpty()) {
+                        TextButton(onClick = onOpenMouse) { Text("Mouse") }
+                    }
+                },
+            )
+        },
+    ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
             when {
                 sessions.isEmpty() -> IdleView()
                 selected == null -> SessionPickerView(sessions, onSelect = viewModel::select)
-                else -> ActiveControlsView(
-                    session = selected!!,
-                    showChangePlayer = sessions.size > 1,
-                    onChangePlayer = viewModel::clearSelection,
-                    viewModel = viewModel,
-                )
+                sessions.size > 1 -> SwipeableSessionsView(sessions, selected!!, viewModel)
+                else -> ActiveControlsView(session = selected!!, viewModel = viewModel)
             }
         }
     }
@@ -96,13 +105,40 @@ private fun SessionPickerView(sessions: List<SessionInfo>, onSelect: (String) ->
     }
 }
 
+/** Swipe left/right between active sessions' controls -- the only way to
+ * switch players from this screen (no extra button duplicates this; it's
+ * a plain horizontal scroll). The pager and the ViewModel's selection stay
+ * in sync in both directions: finishing a swipe updates the selection, and
+ * a selection change from elsewhere (the full picker, or a session_id being
+ * silently reassigned) animates the pager to match -- but only when the
+ * user isn't already mid-drag, so a programmatic correction never fights a
+ * finger swipe. */
 @Composable
-private fun ActiveControlsView(
-    session: SessionInfo,
-    showChangePlayer: Boolean,
-    onChangePlayer: () -> Unit,
-    viewModel: RemoteControlViewModel,
-) {
+private fun SwipeableSessionsView(sessions: List<SessionInfo>, selected: SessionInfo, viewModel: RemoteControlViewModel) {
+    val pagerState = rememberPagerState(pageCount = { sessions.size })
+
+    LaunchedEffect(selected.session_id, sessions) {
+        val targetPage = sessions.indexOfFirst { it.session_id == selected.session_id }
+        if (targetPage >= 0 && targetPage != pagerState.currentPage && !pagerState.isScrollInProgress) {
+            pagerState.animateScrollToPage(targetPage)
+        }
+    }
+
+    LaunchedEffect(pagerState.currentPage, sessions) {
+        val page = pagerState.currentPage
+        if (page in sessions.indices) {
+            viewModel.select(sessions[page].session_id)
+        }
+    }
+
+    HorizontalPager(state = pagerState, key = { sessions.getOrNull(it)?.session_id ?: it }) { page ->
+        val session = sessions.getOrNull(page) ?: return@HorizontalPager
+        ActiveControlsView(session = session, viewModel = viewModel)
+    }
+}
+
+@Composable
+private fun ActiveControlsView(session: SessionInfo, viewModel: RemoteControlViewModel) {
     val platform = platformFor(session.app_id, session.title, session.artist)
 
     Column(
@@ -134,7 +170,7 @@ private fun ActiveControlsView(
         // everyone.
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
             if (session.can_previous) {
-                RemoteButton(label = "Anterior", accent = platform.accent, onClick = { viewModel.onPrevious(session) })
+                PillButton(label = "Anterior", accent = platform.accent, onClick = { viewModel.onPrevious(session) })
             }
             FilledIconButton(
                 onClick = { viewModel.onPlayPause(session) },
@@ -146,48 +182,25 @@ private fun ActiveControlsView(
                 Text(if (session.is_playing) "❙❙" else "▶", color = Color.White, style = MaterialTheme.typography.titleLarge)
             }
             if (session.can_next) {
-                RemoteButton(label = "Siguiente", accent = platform.accent, onClick = { viewModel.onNext(session) })
+                PillButton(label = "Siguiente", accent = platform.accent, onClick = { viewModel.onNext(session) })
             }
         }
 
         if (session.can_rewind || session.can_fast_forward) {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (session.can_rewind) {
-                    RemoteButton(label = "« 10s", accent = platform.accent, onClick = { viewModel.onRewind(session) })
+                    PillButton(label = "« 10s", accent = platform.accent, onClick = { viewModel.onRewind(session) })
                 }
                 if (session.can_fast_forward) {
-                    RemoteButton(label = "10s »", accent = platform.accent, onClick = { viewModel.onFastForward(session) })
+                    PillButton(label = "10s »", accent = platform.accent, onClick = { viewModel.onFastForward(session) })
                 }
             }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            RemoteButton(label = "Vol -", accent = platform.accent, onClick = viewModel::onVolumeDown)
-            RemoteButton(label = "Silencio", accent = platform.accent, onClick = viewModel::onMute)
-            RemoteButton(label = "Vol +", accent = platform.accent, onClick = viewModel::onVolumeUp)
+            PillButton(label = "Vol -", accent = platform.accent, onClick = viewModel::onVolumeDown)
+            PillButton(label = "Silencio", accent = platform.accent, onClick = viewModel::onMute)
+            PillButton(label = "Vol +", accent = platform.accent, onClick = viewModel::onVolumeUp)
         }
-
-        if (showChangePlayer) {
-            TextButton(onClick = onChangePlayer) {
-                Text("Cambiar de reproductor")
-            }
-        }
-    }
-}
-
-@Composable
-private fun RemoteButton(
-    label: String,
-    accent: Color,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(50),
-        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = accent),
-    ) {
-        Text(label)
     }
 }
