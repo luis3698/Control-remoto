@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.remotemedia.app.network.ConnectionState
 import com.remotemedia.app.network.SessionInfo
 import com.remotemedia.app.ui.components.PillButton
 
@@ -46,6 +47,7 @@ import com.remotemedia.app.ui.components.PillButton
 fun RemoteControlScreen(viewModel: RemoteControlViewModel, onOpenMouse: () -> Unit) {
     val sessions by viewModel.sessions.collectAsState()
     val selected by viewModel.selectedSession.collectAsState()
+    val connectionState by viewModel.connectionState.collectAsState()
 
     Scaffold(
         topBar = {
@@ -61,7 +63,7 @@ fun RemoteControlScreen(viewModel: RemoteControlViewModel, onOpenMouse: () -> Un
     ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
             when {
-                sessions.isEmpty() -> IdleView()
+                sessions.isEmpty() -> IdleView(connectionState)
                 selected == null -> SessionPickerView(sessions, onSelect = viewModel::select)
                 sessions.size > 1 -> SwipeableSessionsView(sessions, selected!!, viewModel)
                 else -> ActiveControlsView(session = selected!!, viewModel = viewModel)
@@ -71,10 +73,19 @@ fun RemoteControlScreen(viewModel: RemoteControlViewModel, onOpenMouse: () -> Un
 }
 
 @Composable
-private fun IdleView() {
+private fun IdleView(connectionState: ConnectionState) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Esperando reproduccion en la PC...", style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-        Text("Abre Spotify, VLC, Netflix o un video en el navegador", style = MaterialTheme.typography.bodySmall)
+        // A dropped connection also shows an empty session list, so without
+        // this the screen would look identical to "connected but nothing
+        // playing" -- misleading right when the user most needs to know
+        // the app is reconnecting on its own instead of stuck.
+        if (connectionState is ConnectionState.Failed || connectionState is ConnectionState.Connecting) {
+            Text("Reconectando con la PC...", style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            Text("La conexion se interrumpio, reintentando sola", style = MaterialTheme.typography.bodySmall)
+        } else {
+            Text("Esperando reproduccion en la PC...", style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            Text("Abre Spotify, VLC, Netflix o un video en el navegador", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 

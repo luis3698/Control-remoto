@@ -50,16 +50,22 @@ class PairingViewModel(
         }
     }
 
-    fun connectTo(host: String, port: Int, displayName: String = host) {
-        repository.connect(host, port, displayName)
+    fun connectTo(host: String, port: Int, displayName: String = host, machineId: String? = null) {
+        // A prior QR attempt (different PC, or one that never got past
+        // Connecting) must not leak into this unrelated connection --
+        // otherwise a stale PIN could get auto-submitted later if the
+        // state happens to pass through AwaitingPairing again.
+        pendingQrPin = null
+        repository.connect(host, port, displayName, machineId)
     }
 
-    fun pairViaQr(ip: String, port: Int, pin: String) {
+    fun pairViaQr(ip: String, port: Int, pin: String, machineId: String) {
         pendingQrPin = pin
-        repository.connect(ip, port, ip)
+        repository.connect(ip, port, ip, machineId)
     }
 
     fun submitPin(pin: String) {
+        pendingQrPin = null
         repository.submitPin(pin)
     }
 }

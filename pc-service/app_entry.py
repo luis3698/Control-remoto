@@ -5,12 +5,7 @@ frozen executable has a script path where remote_media_server is reliably
 importable as a package, regardless of PyInstaller's working directory.
 """
 
-import asyncio
-
-from remote_media_server.main import main
+from remote_media_server.main import run
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(main())
-    except KeyboardInterrupt:
-        pass
+    run()

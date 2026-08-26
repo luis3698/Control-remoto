@@ -19,6 +19,7 @@ COMMAND = "command"
 # dragging, not a discrete action string.
 MOUSE_MOVE = "mouse_move"
 MOUSE_CLICK = "mouse_click"
+MOUSE_SCROLL = "mouse_scroll"
 
 # Actions targeting a specific session (payload must include session_id)
 SESSION_ACTIONS = {"play_pause", "next", "previous", "fast_forward", "rewind"}

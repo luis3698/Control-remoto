@@ -19,28 +19,28 @@ _lock = threading.Lock()
 _window_open = False
 
 
-def build_pairing_payload(ip: str, port: int, pin: str) -> str:
-    return json.dumps({"ip": ip, "port": port, "pin": pin})
+def build_pairing_payload(ip: str, port: int, pin: str, machine_id: str) -> str:
+    return json.dumps({"ip": ip, "port": port, "pin": pin, "machine_id": machine_id})
 
 
-def show_pairing_qr(ip: str, port: int, pin: str) -> None:
+def show_pairing_qr(ip: str, port: int, pin: str, machine_id: str) -> None:
     global _window_open
     with _lock:
         if _window_open:
             logger.info("La ventana de codigo QR ya esta abierta")
             return
         _window_open = True
-    threading.Thread(target=_run_window, args=(ip, port, pin), daemon=True).start()
+    threading.Thread(target=_run_window, args=(ip, port, pin, machine_id), daemon=True).start()
 
 
-def _run_window(ip: str, port: int, pin: str) -> None:
+def _run_window(ip: str, port: int, pin: str, machine_id: str) -> None:
     global _window_open
     try:
         import tkinter as tk
 
         from PIL import ImageTk
 
-        payload = build_pairing_payload(ip, port, pin)
+        payload = build_pairing_payload(ip, port, pin, machine_id)
         qr_image = qrcode.make(payload, box_size=8, border=2)
 
         root = tk.Tk()

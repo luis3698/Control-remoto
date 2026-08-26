@@ -33,8 +33,9 @@ def get_local_ip() -> str:
 
 
 class _DiscoveryProtocol(asyncio.DatagramProtocol):
-    def __init__(self, ws_port: int) -> None:
+    def __init__(self, ws_port: int, machine_id: str) -> None:
         self._ws_port = ws_port
+        self._machine_id = machine_id
         self._transport: asyncio.DatagramTransport | None = None
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
@@ -53,6 +54,7 @@ class _DiscoveryProtocol(asyncio.DatagramProtocol):
             "hostname": socket.gethostname(),
             "ip": get_local_ip(),
             "ws_port": self._ws_port,
+            "machine_id": self._machine_id,
             "service_name": SERVICE_NAME,
             "app_version": APP_VERSION,
         }
@@ -62,15 +64,16 @@ class _DiscoveryProtocol(asyncio.DatagramProtocol):
 
 
 class DiscoveryResponder:
-    def __init__(self, ws_port: int, udp_port: int = DEFAULT_UDP_PORT) -> None:
+    def __init__(self, ws_port: int, machine_id: str, udp_port: int = DEFAULT_UDP_PORT) -> None:
         self._ws_port = ws_port
+        self._machine_id = machine_id
         self._udp_port = udp_port
         self._transport: asyncio.DatagramTransport | None = None
 
     async def start(self) -> None:
         loop = asyncio.get_running_loop()
         self._transport, _ = await loop.create_datagram_endpoint(
-            lambda: _DiscoveryProtocol(self._ws_port),
+            lambda: _DiscoveryProtocol(self._ws_port, self._machine_id),
             local_addr=("0.0.0.0", self._udp_port),
         )
         logger.info("Descubrimiento UDP escuchando en puerto %s", self._udp_port)

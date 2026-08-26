@@ -8,10 +8,12 @@ import sys
 
 from remote_media_server.devices_window import show_devices_window
 from remote_media_server.discovery import DiscoveryResponder, get_local_ip
+from remote_media_server.error_window import show_error_dialog
 from remote_media_server.logging_config import setup_logging
 from remote_media_server.media_session import MediaSessionWatcher
 from remote_media_server.pairing import PairingManager
 from remote_media_server.qr_window import show_pairing_qr
+from remote_media_server.single_instance import acquire_single_instance_lock
 from remote_media_server.state import AppState
 from remote_media_server.tray import TrayApp
 from remote_media_server.websocket_server import WebSocketServer
@@ -25,6 +27,19 @@ UDP_PORT = 51999
 
 async def main() -> None:
     setup_logging()
+
+    if not acquire_single_instance_lock():
+        # Two copies racing for port 8787 was observed to leave both dead
+        # instead of just this second one -- catching it here, before SMTC
+        # or the network are touched at all, avoids that race entirely.
+        logger.warning("Ya hay una instancia en ejecucion; cerrando esta copia.")
+        show_error_dialog(
+            "Control Remoto Multimedia ya se esta ejecutando.\n\n"
+            "Busca el icono en la bandeja del sistema, junto al reloj.",
+            title="Ya esta en ejecucion",
+        )
+        return
+
     loop = asyncio.get_running_loop()
     shutdown_event = asyncio.Event()
 
@@ -43,7 +58,7 @@ async def main() -> None:
 
     watcher = MediaSessionWatcher(on_sessions_changed, loop)
     server = WebSocketServer(state, pairing, watcher, host=WS_HOST, port=WS_PORT)
-    discovery = DiscoveryResponder(ws_port=WS_PORT, udp_port=UDP_PORT)
+    discovery = DiscoveryResponder(ws_port=WS_PORT, machine_id=pairing.machine_id, udp_port=UDP_PORT)
 
     def show_pin_from_tray_thread() -> None:
         loop.call_soon_threadsafe(_show_pin)
@@ -57,13 +72,19 @@ async def main() -> None:
         logger.info("IP de esta PC: %s", ip_port)
         logger.info("=" * 48)
         tray.notify(f"PIN: {pin}\nIP: {ip_port}", "Control Remoto Multimedia")
-        show_pairing_qr(ip, WS_PORT, pin)
+        show_pairing_qr(ip, WS_PORT, pin, pairing.machine_id)
 
     def toggle_play_pause_from_tray_thread() -> None:
         loop.call_soon_threadsafe(_toggle_play_pause)
 
     def _toggle_play_pause() -> None:
-        session_id = watcher.first_session_id()
+        # Prefer a session that's actually playing over just the first one
+        # ever tracked -- otherwise double-click could toggle a paused
+        # Spotify sitting in the background instead of the video the user
+        # is actually watching right now.
+        session_id = next((s.session_id for s in state.sessions if s.is_playing), None)
+        if session_id is None:
+            session_id = state.sessions[0].session_id if state.sessions else None
         if session_id is None:
             logger.info("Doble clic en bandeja: no hay ninguna sesion activa")
             return
@@ -97,17 +118,40 @@ async def main() -> None:
 
     logger.info("Iniciando monitor de sesiones multimedia (SMTC)...")
     await watcher.start()
-    await server.start()
-    await discovery.start()
+    try:
+        await server.start()
+        await discovery.start()
+    except OSError as e:
+        logger.error("No se pudo iniciar el servidor en el puerto %s: %s", WS_PORT, e)
+        show_error_dialog(
+            f"No se pudo iniciar en el puerto {WS_PORT}.\n\n"
+            "¿Ya hay otra instancia de Control Remoto Multimedia corriendo? "
+            "Ciérrala desde la bandeja del sistema e intenta de nuevo.",
+        )
+        return
     tray.start()
     logger.info("Listo. Icono en la bandeja del sistema. Presiona Ctrl+C para salir.")
 
     await shutdown_event.wait()
 
 
-if __name__ == "__main__":
+def run() -> None:
+    """Shared entry point for both dev mode (this file's __main__ guard)
+    and the packaged app_entry.py -- makes sure a crash is never silent.
+    A packaged (console=False) build has nowhere to print a traceback to,
+    so without this, any unhandled exception would just vanish."""
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("\nSaliendo...")
-        sys.exit(0)
+        pass
+    except Exception:
+        logger.exception("Fallo no controlado, el servicio se esta cerrando")
+        show_error_dialog(
+            "Control Remoto Multimedia se cerro por un error inesperado.\n\n"
+            "Revisa el registro en %APPDATA%\\RemoteMediaControl\\service.log para mas detalles.",
+        )
+
+
+if __name__ == "__main__":
+    run()
+    sys.exit(0)

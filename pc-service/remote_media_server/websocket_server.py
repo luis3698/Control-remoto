@@ -18,7 +18,7 @@ import websockets
 from remote_media_server import protocol
 from remote_media_server.keysender import send_media_key
 from remote_media_server.media_session import MediaSessionWatcher
-from remote_media_server.mousesender import click_mouse, move_mouse
+from remote_media_server.mousesender import click_mouse, move_mouse, scroll_mouse
 from remote_media_server.pairing import PairingManager
 from remote_media_server.state import AppState
 
@@ -135,7 +135,9 @@ class WebSocketServer:
         elif msg_type == protocol.MOUSE_MOVE:
             self._handle_mouse_move(payload)
         elif msg_type == protocol.MOUSE_CLICK:
-            click_mouse()
+            click_mouse(payload.get("button", "left"), payload.get("count", 1))
+        elif msg_type == protocol.MOUSE_SCROLL:
+            self._handle_mouse_scroll(payload)
         else:
             logger.warning("Tipo de mensaje no reconocido: %s", msg_type)
 
@@ -169,7 +171,10 @@ class WebSocketServer:
         self._state.connections[websocket] = token
         await self._send(
             websocket,
-            protocol.make_message(protocol.PAIR_RESULT, {"success": True, "token": token, "error": None}),
+            protocol.make_message(
+                protocol.PAIR_RESULT,
+                {"success": True, "token": token, "error": None, "machine_id": self._pairing.machine_id},
+            ),
         )
         await self._send(websocket, protocol.make_message(protocol.SESSIONS, self._state.sessions_dict()))
 
@@ -188,7 +193,7 @@ class WebSocketServer:
         await self._send(websocket, protocol.make_message(protocol.COMMAND_ACK, {"success": success}, msg_id))
 
     def _handle_mouse_move(self, payload: dict) -> None:
-        # No ack: this arrives at ~30Hz while dragging and nothing in the UI
+        # No ack: this arrives at ~60Hz while dragging and nothing in the UI
         # needs per-move confirmation -- acking would just double the traffic.
         try:
             dx = int(payload.get("dx", 0))
@@ -196,3 +201,10 @@ class WebSocketServer:
         except (TypeError, ValueError):
             return
         move_mouse(dx, dy)
+
+    def _handle_mouse_scroll(self, payload: dict) -> None:
+        try:
+            amount = int(payload.get("amount", 0))
+        except (TypeError, ValueError):
+            return
+        scroll_mouse(amount)

@@ -13,6 +13,7 @@ object MessageType {
     const val COMMAND = "command"
     const val MOUSE_MOVE = "mouse_move"
     const val MOUSE_CLICK = "mouse_click"
+    const val MOUSE_SCROLL = "mouse_scroll"
 }
 
 object ErrorCode {
@@ -44,6 +45,7 @@ data class PairResultPayload(
     val success: Boolean,
     val token: String? = null,
     val error: String? = null,
+    val machine_id: String? = null,
 )
 
 @Serializable

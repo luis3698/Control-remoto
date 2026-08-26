@@ -106,7 +106,7 @@ fun PairingScreen(viewModel: PairingViewModel) {
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { viewModel.connectTo(pc.ip, pc.wsPort, pc.hostname) },
+                                    .clickable { viewModel.connectTo(pc.ip, pc.wsPort, pc.hostname, pc.machineId) },
                             )
                         }
                         OutlinedButton(
@@ -216,7 +216,7 @@ private fun QrPairingCard(viewModel: PairingViewModel) {
                         }
                         try {
                             val payload = QR_JSON.decodeFromString<com.remotemedia.app.pairing.QrPairingPayload>(raw)
-                            viewModel.pairViaQr(payload.ip, payload.port, payload.pin)
+                            viewModel.pairViaQr(payload.ip, payload.port, payload.pin, payload.machine_id)
                         } catch (e: Exception) {
                             qrError = "Ese codigo QR no es de Control Remoto"
                         }

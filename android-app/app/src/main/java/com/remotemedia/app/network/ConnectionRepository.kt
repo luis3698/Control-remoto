@@ -3,6 +3,7 @@ package com.remotemedia.app.network
 import com.remotemedia.app.pairing.PairingStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,6 +16,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+
+private const val MAX_RETRIES = 6
+private const val RETRY_BASE_DELAY_MS = 2000L
+private const val RETRY_MAX_DELAY_MS = 15000L
 
 sealed class ConnectionState {
     data object Idle : ConnectionState()
@@ -49,13 +54,31 @@ class ConnectionRepository(
 
     private var wsClient: WebSocketClient? = null
     private var listenJob: Job? = null
+    private var retryJob: Job? = null
+    private var retryAttempt = 0
     private var currentHost: String = ""
     private var currentPort: Int = 0
+    // Known ahead of connecting when it came from a QR scan or the
+    // discovered-PCs list; learned from the server's pair_result otherwise
+    // (plain manual-IP + PIN entry). Used instead of currentHost to look up
+    // a saved token, since machine_id survives the PC's IP changing but a
+    // host-keyed lookup does not.
+    private var currentMachineId: String? = null
     private var lastConnectionSaved: Boolean = false
 
-    fun connect(host: String, port: Int, displayName: String = host) {
+    /** Public entry point -- always a fresh attempt, resets any pending
+     * retry backoff from a previous, unrelated connection. */
+    fun connect(host: String, port: Int, displayName: String = host, machineId: String? = null) {
+        retryAttempt = 0
+        connectInternal(host, port, displayName, machineId)
+    }
+
+    private fun connectInternal(host: String, port: Int, displayName: String, machineId: String?) {
+        retryJob?.cancel()
+        retryJob = null
         currentHost = host
         currentPort = port
+        currentMachineId = machineId
         lastConnectionSaved = false
         _displayName.value = displayName
         _connectionState.value = ConnectionState.Connecting
@@ -67,18 +90,42 @@ class ConnectionRepository(
         listenJob = scope.launch {
             client.connect("ws://$host:$port/").collect { event ->
                 when (event) {
-                    is WsEvent.Open -> onOpen(host)
+                    is WsEvent.Open -> {
+                        retryAttempt = 0
+                        onOpen(host)
+                    }
                     is WsEvent.Message -> onMessage(event.raw)
-                    is WsEvent.Closed -> _connectionState.value = ConnectionState.Failed("Conexion cerrada: ${event.reason}")
-                    is WsEvent.Failure -> _connectionState.value =
-                        ConnectionState.Failed(event.error.message ?: "Error de conexion")
+                    is WsEvent.Closed -> handleTransientFailure("Conexion cerrada: ${event.reason}")
+                    is WsEvent.Failure -> handleTransientFailure(event.error.message ?: "Error de conexion")
                 }
             }
         }
     }
 
+    /** Only for socket-level disruptions (dropped connection, network
+     * blip) -- NOT for explicit rejections like a wrong PIN, which need
+     * the user to act rather than being silently retried forever. */
+    private fun handleTransientFailure(message: String) {
+        _connectionState.value = ConnectionState.Failed(message)
+        scheduleRetry()
+    }
+
+    private fun scheduleRetry() {
+        if (retryAttempt >= MAX_RETRIES) return
+        retryAttempt++
+        val delayMs = (RETRY_BASE_DELAY_MS * retryAttempt).coerceAtMost(RETRY_MAX_DELAY_MS)
+        val host = currentHost
+        val port = currentPort
+        val name = _displayName.value
+        val machineId = currentMachineId
+        retryJob = scope.launch {
+            delay(delayMs)
+            connectInternal(host, port, name, machineId)
+        }
+    }
+
     private fun onOpen(host: String) {
-        val savedToken = pairingStore.getToken(host)
+        val savedToken = currentMachineId?.let { pairingStore.getToken(it) }
         if (savedToken != null) {
             sendAuth(savedToken)
         } else {
@@ -123,8 +170,17 @@ class ConnectionRepository(
         }
     }
 
-    fun sendMouseClick() {
-        sendEnvelope(MessageType.MOUSE_CLICK) {}
+    fun sendMouseClick(button: String = "left", count: Int = 1) {
+        sendEnvelope(MessageType.MOUSE_CLICK) {
+            put("button", button)
+            put("count", count)
+        }
+    }
+
+    fun sendMouseScroll(amount: Int) {
+        sendEnvelope(MessageType.MOUSE_SCROLL) {
+            put("amount", amount)
+        }
     }
 
     private fun sendEnvelope(type: String, payloadBuilder: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) {
@@ -150,7 +206,14 @@ class ConnectionRepository(
                 if (payload == null) return
                 val result = json.decodeFromJsonElement<PairResultPayload>(payload)
                 if (result.success && result.token != null) {
-                    pairingStore.saveToken(currentHost, result.token)
+                    // machine_id normally arrives already via the QR/discovery
+                    // payload, but plain manual-IP pairing never had one until
+                    // now -- either way, the server's answer is authoritative.
+                    result.machine_id?.let { currentMachineId = it }
+                    val tokenKey = currentMachineId
+                    if (tokenKey != null) {
+                        pairingStore.saveToken(tokenKey, result.token)
+                    }
                     _connectionState.value = ConnectionState.Connected
                     rememberLastConnectionOnce()
                 } else {
@@ -164,7 +227,7 @@ class ConnectionRepository(
                 if (err.code == ErrorCode.AUTH_REQUIRED) {
                     _connectionState.value = ConnectionState.AwaitingPairing
                 } else if (err.code == ErrorCode.REVOKED) {
-                    pairingStore.clearToken(currentHost)
+                    currentMachineId?.let { pairingStore.clearToken(it) }
                     pairingStore.clearLastConnection()
                     _connectionState.value = ConnectionState.AwaitingPairing
                 } else {
@@ -182,11 +245,14 @@ class ConnectionRepository(
      * (those arrive on every SMTC change on the PC). */
     private fun rememberLastConnectionOnce() {
         if (lastConnectionSaved) return
+        val machineId = currentMachineId ?: return
         lastConnectionSaved = true
-        pairingStore.saveLastConnection(currentHost, currentPort, _displayName.value)
+        pairingStore.saveLastConnection(currentHost, currentPort, _displayName.value, machineId)
     }
 
     fun disconnect() {
+        retryJob?.cancel()
+        retryJob = null
         listenJob?.cancel()
         wsClient?.close()
         _connectionState.value = ConnectionState.Idle

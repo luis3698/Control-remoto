@@ -9,6 +9,7 @@ import os
 import secrets
 import string
 import time
+import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -45,13 +46,21 @@ class PairingManager:
         self._devices: dict[str, PairedDevice] = {}
         self._pending_pin: Optional[str] = None
         self._pending_pin_expires: float = 0.0
+        self.machine_id: str = ""
         self._load()
+        if not self.machine_id:
+            # First run on this PC (or an older paired_devices.json from
+            # before machine_id existed) -- mint one and persist it right
+            # away so it's stable from here on.
+            self.machine_id = uuid.uuid4().hex
+            self._save()
 
     def _load(self) -> None:
         if not self._storage_path.exists():
             return
         try:
             data = json.loads(self._storage_path.read_text(encoding="utf-8"))
+            self.machine_id = data.get("machine_id", "")
             for entry in data.get("devices", []):
                 device = PairedDevice(**entry)
                 self._devices[device.token] = device
@@ -60,8 +69,14 @@ class PairingManager:
 
     def _save(self) -> None:
         self._storage_path.parent.mkdir(parents=True, exist_ok=True)
-        data = {"devices": [asdict(d) for d in self._devices.values()]}
-        self._storage_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        data = {"machine_id": self.machine_id, "devices": [asdict(d) for d in self._devices.values()]}
+        # Write to a temp file and rename over the real one -- an
+        # interrupted direct write (crash, power loss) would otherwise
+        # leave paired_devices.json truncated/corrupt and lock every
+        # paired phone out until it's manually deleted.
+        tmp_path = self._storage_path.with_name(f".{self._storage_path.name}.{uuid.uuid4().hex}.tmp")
+        tmp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp_path.replace(self._storage_path)
 
     def generate_pin(self) -> str:
         pin = "".join(secrets.choice(string.digits) for _ in range(PIN_LENGTH))

@@ -3,6 +3,7 @@ package com.remotemedia.app.ui.remote
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.remotemedia.app.network.ConnectionRepository
+import com.remotemedia.app.network.ConnectionState
 import com.remotemedia.app.network.SessionInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.stateIn
 
 class RemoteControlViewModel(private val repository: ConnectionRepository) : ViewModel() {
     val sessions: StateFlow<List<SessionInfo>> = repository.sessions
+    val connectionState: StateFlow<ConnectionState> = repository.connectionState
 
     private val _selectedSessionId = MutableStateFlow<String?>(null)
 

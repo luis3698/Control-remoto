@@ -65,6 +65,10 @@ class UdpDiscoveryClient(private val context: Context, private val clientId: Str
                 hostname = obj["hostname"]?.jsonPrimitive?.content ?: return null,
                 ip = obj["ip"]?.jsonPrimitive?.content ?: return null,
                 wsPort = obj["ws_port"]?.jsonPrimitive?.int ?: return null,
+                // Falls back to "" against an older PC build that doesn't send
+                // this yet -- selecting that entry just falls through to the
+                // normal PIN flow instead of crashing the discovery parse.
+                machineId = obj["machine_id"]?.jsonPrimitive?.content ?: "",
             )
         } catch (e: Exception) {
             null

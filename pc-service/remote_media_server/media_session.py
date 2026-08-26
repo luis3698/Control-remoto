@@ -161,11 +161,6 @@ class MediaSessionWatcher:
             logger.debug("No se pudieron leer propiedades de una sesion (probablemente cerrandose)", exc_info=True)
             return None
 
-    def first_session_id(self) -> Optional[str]:
-        """The most recently synced session, if any -- used by tray/widget
-        shortcuts that act on "whatever is playing" without a session_id."""
-        return next(iter(self._tracked), None)
-
     async def send_session_command(self, session_id: str, action: str) -> bool:
         tracked = self._tracked.get(session_id)
         if tracked is None or action not in SESSION_ACTIONS:
