@@ -1,0 +1,16 @@
+# Archivos temporales de renderizado de iconos
+.tmp_render/
+
+# Sistema operativo
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Editores y herramientas locales
+.vscode/
+.idea/
+.claude/
+*.swp
+
+# Registros
+*.log
