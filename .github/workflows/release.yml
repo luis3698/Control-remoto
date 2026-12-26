@@ -1,0 +1,79 @@
+name: Publicar versión
+
+# Compila el instalador de Windows y el APK, y los publica en una nueva
+# versión (release). Se lanza desde Actions indicando el número de versión.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Número de versión, por ejemplo 1.0.0"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: pc-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller
+      - run: python -m PyInstaller packaging\build_exe.spec --distpath packaging\dist --workpath packaging\build --noconfirm
+      - name: Instalar Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Compilar el instalador
+        working-directory: pc-service/packaging
+        run: |
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*", "$env:ProgramFiles\Inno Setup*" -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) { throw "No se encontró ISCC.exe" }
+          & $iscc.FullName installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: pc-service/packaging/installer_output/ControlRemotoMultimedia-Setup.exe
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - run: mv app/build/outputs/apk/debug/app-debug.apk ControlRemotoMultimedia.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: android-app/ControlRemotoMultimedia.apk
+          if-no-files-found: error
+
+  publicar:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          sha256sum *.exe *.apk > SHA256SUMS.txt
+          gh release create "v$VERSION" *.exe *.apk SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "Control Remoto Multimedia $VERSION" \
+            --notes "Instalador para Windows y APK para Android 8.0 o superior. Las huellas están en SHA256SUMS.txt. El instalador no está firmado, así que Windows puede mostrar un aviso la primera vez."
